@@ -33,13 +33,29 @@ export const metadata: Metadata = { title: 'Início' };
 type Supa = Awaited<ReturnType<typeof createClient>>;
 
 async function loadCommon(supabase: Supa, range: DateRange, seller: string | null) {
-  const [kpis, months, funnel, products, alerts] = await Promise.all([
+  let pendingQ = supabase.from('order_list').select('total').is('deleted_at', null).eq('status', 'pedido_realizado');
+  if (seller) pendingQ = pendingQ.eq('owner_id', seller);
+  const [kpis, months, funnel, products, alerts, pendingR] = await Promise.all([
     supabase.rpc('dashboard_kpis', { p_from: range.from, p_to: range.to, p_seller: seller }),
     supabase.rpc('sales_by_month', { p_months: 12, p_seller: seller }),
     supabase.rpc('funnel_summary', { p_from: range.from, p_to: range.to, p_seller: seller }),
     supabase.rpc('sales_breakdown', { p_group: 'product', p_from: range.from, p_to: range.to, p_seller: seller }),
     supabase.rpc('get_alerts', { p_seller: seller }),
+    pendingQ.limit(1000),
   ]);
+  const pending = (pendingR.data ?? []) as { total: number | string }[];
+  const pendingAlert: AlertRow[] = pending.length
+    ? [
+        {
+          kind: 'pending_billing',
+          severity: 'alta',
+          message: `${pending.length} pedido(s) aguardando faturamento (${formatBRL(pending.reduce((s, o) => s + Number(o.total), 0))}). Só entram no faturamento depois de faturados.`,
+          href: '/faturamento',
+          ref_id: null,
+          total: pending.length,
+        },
+      ]
+    : [];
   return {
     kpis: (kpis.data ?? {}) as DashboardKpis,
     months: ((months.data ?? []) as MonthRow[]).map((m) => ({
@@ -57,7 +73,7 @@ async function loadCommon(supabase: Supa, range: DateRange, seller: string | nul
       closed: f.is_won || f.is_lost,
     })),
     products: (products.data ?? []) as BreakdownRow[],
-    alerts: (alerts.data ?? []) as AlertRow[],
+    alerts: [...pendingAlert, ...((alerts.data ?? []) as AlertRow[])],
   };
 }
 

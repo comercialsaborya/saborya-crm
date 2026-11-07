@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { FilterBar } from '@/components/crm/filter-bar';
 import { ExportButton } from '@/components/crm/export-button';
 import { Pagination, pageRange } from '@/components/crm/pagination';
+import { PendingBilling, type PendingOrder } from '@/components/crm/pending-billing';
 import type { BreakdownRow, InvoicedSaleRow } from '@/types/db';
 
 export const metadata: Metadata = { title: 'Faturamento' };
@@ -46,7 +47,16 @@ export default async function FaturamentoPage({ searchParams }: PageProps<'/fatu
   if (f.city) query = query.ilike('city', `%${f.city}%`);
   if (f.state) query = query.eq('state', f.state);
 
-  const [{ data, count, error }, totals, companies, products, sellers] = await Promise.all([
+  // Pedidos realizados ainda não faturados (independem do período).
+  let pendingQ = supabase
+    .from('order_list')
+    .select('id, order_number, company_name, owner_name, order_date, total, total_quantity')
+    .is('deleted_at', null)
+    .eq('status', 'pedido_realizado');
+  if (f.seller) pendingQ = pendingQ.eq('owner_id', f.seller);
+  if (f.company) pendingQ = pendingQ.eq('company_id', f.company);
+
+  const [{ data, count, error }, totals, companies, products, sellers, pendingR] = await Promise.all([
     query.order('invoiced_at', { ascending: false }).range(from, to),
     supabase.rpc('sales_breakdown', {
       p_group: 'state',
@@ -62,8 +72,10 @@ export default async function FaturamentoPage({ searchParams }: PageProps<'/fatu
     getCompanyOptions(),
     getProducts(false),
     session.isAdmin ? getSellerOptions() : Promise.resolve([]),
+    pendingQ.order('order_date').limit(100),
   ]);
   if (error) throw new Error(error.message);
+  const pendingOrders = (pendingR.data ?? []) as PendingOrder[];
   const rows = (data ?? []) as InvoicedSaleRow[];
   const agg = ((totals.data ?? []) as BreakdownRow[]).reduce(
     (a, r) => ({ revenue: a.revenue + Number(r.revenue), volume: a.volume + Number(r.volume), orders: a.orders + Number(r.orders) }),
@@ -90,6 +102,7 @@ export default async function FaturamentoPage({ searchParams }: PageProps<'/fatu
           { type: 'select', name: 'situacao', label: 'Situação', options: [{ value: 'cancelada', label: 'Estornados' }, { value: 'todas', label: 'Todos' }] },
         ]}
       />
+      <PendingBilling orders={pendingOrders} isAdmin={session.isAdmin} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={hasProductFilter ? 'Faturado (produtos filtrados)' : 'Faturado'} value={formatBRL(agg.revenue)} />
         <Stat label="Volume" value={`${formatInt(agg.volume)} un.`} />
