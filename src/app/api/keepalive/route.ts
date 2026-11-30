@@ -4,10 +4,10 @@ import { SUPABASE_PUBLIC_KEY, SUPABASE_URL } from '@/lib/env';
 
 /**
  * "Despertador" do banco: o plano gratuito do Supabase pausa o projeto após
- * 7 dias sem uso. A Vercel chama esta rota a cada 3 dias (vercel.json → crons)
- * e ela faz uma consulta real no banco, mantendo o projeto ativo.
+ * 7 dias sem uso. A Vercel chama esta rota todo dia (vercel.json → crons)
+ * e ela grava um batimento no banco (public.keepalive_heartbeat), mantendo o projeto ativo.
  *
- * Não lê nem expõe dados: a função public.keepalive() só devolve a hora atual.
+ * Não lê nem expõe dados: a função public.keepalive() só atualiza a data do último batimento.
  */
 export const dynamic = 'force-dynamic';
 
